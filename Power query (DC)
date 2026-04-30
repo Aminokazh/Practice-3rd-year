@@ -1,0 +1,169 @@
+let
+    BaseUrl = "https://3ddental.bitrix24.kz/rest/232/0jev46d8o3v75cv4/crm.item.list",
+
+    GetPage = (start as number) =>
+        let
+            Source = Json.Document(
+                Web.Contents(
+                    BaseUrl,
+                    [
+                        Query = [
+                            entityTypeId = "1048",
+                            start = Text.From(start)
+                        ],
+                        Timeout = #duration(0,0,30,0)
+                    ]
+                )
+            ),
+            Data = try Source[result][items] otherwise {}
+        in
+            Data,
+
+Pages = List.Generate(
+    () => [Offset = 0, Data = GetPage(0)],
+    each List.Count([Data]) > 0,
+    each [
+        Offset = [Offset] + 50,
+        Data = GetPage([Offset] + 50)
+    ],
+    each [Data]
+),
+
+AllRecords = List.Combine(Pages),
+
+    ToTable = Table.FromList(AllRecords, Splitter.SplitByNothing(), {"Record"}),
+
+    Expanded = Table.ExpandRecordColumn(
+        ToTable,
+        "Record",
+        Record.FieldNames(AllRecords{0})
+    ),
+
+    Renamed = Table.RenameColumns(Expanded,{
+    {"id", "ID"},
+    {"title", "Название"},
+    {"xmlId", "Внешний код"},
+    {"createdTime", "Дата создания"},
+    {"updatedTime", "Дата обновления"},
+    {"createdBy", "Создал"},
+    {"updatedBy", "Обновил"},
+    {"assignedById", "Ответственный"},
+    {"opened", "Открыто"},
+    {"webformId", "Форма"},
+    {"lastCommunicationTime", "Последняя коммуникация"},
+    {"companyId", "Компания"},
+    {"contactId", "Контакт"},
+    {"contactIds", "Контакты (ID)"},
+    {"contacts", "Контакты"},
+    {"categoryId", "Воронка"},
+    {"movedTime", "Дата смены стадии"},
+    {"movedBy", "Кто сменил стадию"},
+    {"stageId", "Стадия"},
+    {"previousStageId", "Предыдущая стадия"},
+    {"currencyId", "Валюта"},
+    {"isManualOpportunity", "Ручной расчет"},
+    {"opportunity", "Сумма"},
+    {"taxValue", "Налог"},
+    {"lastActivityBy", "Последняя активность (кем)"},
+    {"lastActivityTime", "Последняя активность (дата)"},
+    {"parentId1102", "Сертификаты"},
+    {"lastCommunicationCallTime", "Последний звонок"},
+    {"lastCommunicationEmailTime", "Последний email"},
+    {"lastCommunicationImolTime", "Последний чат"},
+    {"lastCommunicationWebformTime", "Последняя форма"},
+
+    {"ufCrm16_1719656410170", "Сумма в тг"},
+    {"ufCrm16_1719656425", "Акция"},
+    {"ufCrm16_1719656457096", "Сумма со скидкой акционной, в тг"},
+    {"ufCrm16_1719656476", "Рентген лаборант"},
+    {"ufCrm16_1719656518688", "Сумма кэшбэка клиники/врача, в тг"},
+    {"ufCrm16_1719656568728", "Сумма бонуса рентген-лаборанта, в тг"},
+    {"ufCrm16_1719656593", "Вид снимка"},
+    {"ufCrm16_1719656776", "Клиника / Врач"},
+    {"ufCrm16_1719753667", "Город"},
+    {"ufCrm16_1719753697", "Филиал"},
+    {"ufCrm16_1719769535269", "Кол-во услуг"},
+    {"ufCrm16_1719940581", "Оплаты"},
+    {"ufCrm16_1719941490311", "Тип оплаты (общий)"},
+    {"ufCrm16_1720088504667", "Год"},
+    {"ufCrm16_1720088596048", "Месяц"},
+    {"ufCrm16_1721797326210", "Внесенная сумма оплаты (общая)"},
+    {"ufCrm16_1721883668", "Тип оплаты 1-го платежа"},
+    {"ufCrm16_1721883797315", "Тип оплаты 2-го платежа"},
+    {"ufCrm16_1721883820097", "Сумма 1-го платежа"},
+    {"ufCrm16_1721883840641", "Сумма 2-го платежа"},
+    {"ufCrm16_1723445848615", "Отключить автоматический просчет денег"},
+    {"ufCrm16_1725277163958", "ID клиники/врача"},
+    {"ufCrm16_1739968013", "ID акции"},
+    {"ufCrm16_1740916856", "[Тех. поле] Курс KGS"},
+    {"ufCrm16_1740916902", "[Иностранная валюта] Сумма"},
+    {"ufCrm16_1741149944196", "ИИН пациента"},
+    {"ufCrm16_1741712300294", "[Иностранная валюта] Сумма со скидкой акционной"},
+    {"ufCrm16_1741712322483", "[Иностранная валюта] Сумма кэшбэка клиники/врача"},
+    {"ufCrm16_1741712370261", "[Иностранная валюта] Сумма бонуса рентген-лаборанта"},
+    {"ufCrm16_1743743910293", "ID ответственного"},
+    {"ufCrm16_1743744277", "Ответственный за клинику/врача"},
+    {"ufCrm16_1747718956", "Администратор"},
+    {"ufCrm16_1752024385198", "Откуда узнали о нас?"},
+    {"ufCrm16_1761750762832", "ID сертификата"},
+    {"ufCrm16_1761750767", "Элемент CRM Сертификат"}
+
+}, MissingField.Ignore),
+
+    Dates = Table.TransformColumns(Renamed,{
+    {"Дата создания", each try Date.From(DateTimeZone.FromText(_)) otherwise null, type date},
+    {"Дата обновления", each try Date.From(DateTimeZone.FromText(_)) otherwise null, type date},
+    {"Дата смены стадии", each try Date.From(DateTimeZone.FromText(_)) otherwise null, type date},
+    {"Последняя активность (дата)", each try Date.From(DateTimeZone.FromText(_)) otherwise null, type date}
+}),
+
+    Money = Table.TransformColumns(Dates,{
+    {"Сумма", each try Number.From(_) otherwise _, type number},
+    {"Налог", each try Number.From(_) otherwise _, type number},
+    {"Сумма в тг", each try Number.From(_) otherwise _, type number},
+    {"Сумма со скидкой акционной, в тг", each try Number.From(_) otherwise _, type number},
+    {"Сумма кэшбэка клиники/врача, в тг", each try Number.From(_) otherwise _, type number},
+    {"Сумма бонуса рентген-лаборанта, в тг", each try Number.From(_) otherwise _, type number},
+    {"Внесенная сумма оплаты (общая)", each try Number.From(_) otherwise _, type number},
+    {"[Иностранная валюта] Сумма", each try Number.From(_) otherwise _, type number},
+    {"[Иностранная валюта] Сумма со скидкой акционной", each try Number.From(_) otherwise _, type number},
+    {"[Иностранная валюта] Сумма кэшбэка клиники/врача", each try Number.From(_) otherwise _, type number},
+    {"[Иностранная валюта] Сумма бонуса рентген-лаборанта", each try Number.From(_) otherwise _, type number}
+}),
+
+    Payments = Table.TransformColumns(Money,{
+    {"Сумма 1-го платежа", each try Number.From(Text.BeforeDelimiter(Text.From(_), "|")) otherwise _, type number},
+    {"Сумма 2-го платежа", each try Number.From(Text.BeforeDelimiter(Text.From(_), "|")) otherwise _, type number}
+}),
+
+    CleanTitle = Table.TransformColumns(Payments,{
+    {"Название", each Text.BeforeDelimiter(_, " | "), type text}
+}),
+
+    Selected = Table.SelectColumns(CleanTitle,{
+    "ID",
+    "Название",
+    "Создал",
+    "Дата создания",
+    "Сумма в тг",
+    "Акция",
+    "Сумма со скидкой акционной, в тг",
+    "Рентген лаборант",
+    "Сумма кэшбэка клиники/врача, в тг",
+    "Сумма бонуса рентген-лаборанта, в тг",
+    "Вид снимка",
+    "Клиника / Врач",
+    "Город",
+    "Филиал",
+    "Кол-во услуг",
+    "Внесенная сумма оплаты (общая)",
+    "Тип оплаты 1-го платежа",
+    "Тип оплаты 2-го платежа",
+    "Сумма 1-го платежа",
+    "Сумма 2-го платежа",
+    "ID клиники/врача",
+    "Ответственный",
+    "Откуда узнали о нас?"
+}, MissingField.Ignore)
+in
+    Selected
