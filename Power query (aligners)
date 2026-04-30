@@ -1,0 +1,106 @@
+let
+    BaseUrl = "https://3ddental.bitrix24.kz/rest/232/88d7p1k7lwvawrv2/crm.deal.list",
+
+    GetPage = (start as nullable number) =>
+        let
+            QueryParams = 
+                if start = null then
+                    [#"select[]"="*"]
+                else
+                    [
+                        start = Text.From(start),
+                        #"select[]"="*"
+                    ],
+
+            Source = Json.Document(
+                Web.Contents(
+                    BaseUrl,
+                    [
+                        Query = QueryParams,
+                        Timeout = #duration(0,0,30,0)
+                    ]
+                )
+            ),
+
+            Data = try Source[result] otherwise {},
+            Next = try Source[next] otherwise null
+        in
+            [Data = Data, Next = Next],
+
+    Pages = List.Generate(
+        () => GetPage(null),
+        each List.Count([Data]) > 0,
+        each if [Next] <> null then GetPage([Next]) else [Data = {}, Next = null],
+        each [Data]
+    ),
+
+    AllRecords = List.Combine(Pages),
+
+    TableFromList = Table.FromList(AllRecords, Splitter.SplitByNothing(), {"Record"}),
+
+    Expanded = Table.ExpandRecordColumn(
+        TableFromList,
+        "Record",
+        {
+            "ID","TITLE","TYPE_ID","STAGE_ID","PREVIOUS_STAGE_ID",
+            "OPPORTUNITY","IS_MANUAL_OPPORTUNITY","CONTACT_ID",
+            "CLOSEDATE","ASSIGNED_BY_ID","DATE_CREATE","CLOSED", "OPENED",
+            "CATEGORY_ID","STAGE_SEMANTIC_ID","SOURCE_ID"
+        }
+    ),
+
+    KeepColumns = Table.SelectColumns(Expanded,{
+        "ID","TITLE","TYPE_ID","STAGE_ID","OPPORTUNITY", "IS_MANUAL_OPPORTUNITY","CONTACT_ID",
+        "DATE_CREATE","CLOSEDATE","ASSIGNED_BY_ID","CLOSED", "OPENED",
+        "CATEGORY_ID","STAGE_SEMANTIC_ID","SOURCE_ID"
+    }),
+
+    Filtered = Table.SelectRows(KeepColumns, each [OPPORTUNITY] <> null and [OPPORTUNITY] <> "0.00000000"),
+
+    DateCreate = Table.TransformColumns(Filtered,{
+        {"DATE_CREATE", each try Date.From(DateTimeZone.FromText(_)) otherwise null, type date}
+    }),
+
+    CloseDate = Table.TransformColumns(DateCreate,{
+        {"CLOSEDATE", each try Date.From(DateTimeZone.FromText(_)) otherwise null, type date}
+    }),
+
+    CleanTitle = Table.TransformColumns(CloseDate,{
+        {"TITLE", each if _ = null then null else Text.BeforeDelimiter(_, "|"), type text}
+    }),
+
+    Opportunity = Table.TransformColumns(CleanTitle,{
+        {"OPPORTUNITY", each 
+            if _ = null or _ = "" then null 
+            else Number.Round(Number.FromText(_, "en-US"), 0),
+        type number}
+    }),
+
+    StageMap = Table.TransformColumns(Opportunity,{
+        {"STAGE_ID", each 
+            if _ = "C12:FINAL_INVOICE" then "Prepayment"
+            else if _ = "C12:WON" then "Won"
+            else if _ = "C12:LOSE" then "Lose"
+            else if _ = "C12:UC_PKC3C8" then "Paid"
+            else if _ = "C12:UC_5UU8UQ" then "ClinCheck done"
+            else if _ = "C12:UC_V94YYS" then "Sent to doctor"
+            else if _ = "C12:UC_CEYQ1Z" then "Primary plan sent"
+            else _
+        , type text}
+    }),
+
+    FixTitles = Table.ReplaceValue(StageMap, "Шерзат Нургалиевич", "Шерзат Нуралиевич", Replacer.ReplaceText, {"TITLE"}),
+
+    FixTitles2 = Table.ReplaceValue(FixTitles, "Доктор Дент", "Doctor Dent", Replacer.ReplaceText, {"TITLE"}),
+
+    FixTitles3 = Table.ReplaceValue(FixTitles2, "doctor dent", "Doctor Dent", Replacer.ReplaceText, {"TITLE"}),
+
+    FixContact = Table.TransformColumns(FixTitles3,{
+        {"CONTACT_ID", each 
+            if _ = null then null 
+            else Text.Replace(Text.From(_), "303190", "301602"),
+        type text}
+    })
+
+in
+    FixContact
